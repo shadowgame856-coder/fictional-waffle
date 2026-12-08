@@ -33,7 +33,7 @@
       background: transparent;
     }
 
-    /* 控制面板  */
+    /* 控制面板 */
     .controls {
       max-width: 960px;
       margin: 16px auto;
@@ -47,13 +47,18 @@
     }
 
     .controls input[type="text"],
-    .controls select {
-      flex: 1 1 220px;
+    .controls select,
+    .controls textarea {
       padding: 8px 12px;
       border-radius: 6px;
       border: 1px solid #374151;
       background: #111318;
       color: #fff;
+    }
+
+    .controls input[type="text"],
+    .controls select {
+      flex: 1 1 220px;
     }
 
     .controls input[type="number"] {
@@ -63,6 +68,40 @@
       border: 1px solid #374151;
       background: #111318;
       color: #fff;
+    }
+
+    .controls textarea {
+      width: 100%;
+      min-height: 110px;
+      resize: vertical;
+      font-family: Consolas, Monaco, monospace;
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+
+    .paste-box {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 4px;
+      border-top: 1px solid #2d3342;
+    }
+
+    .paste-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: #cbd5e1;
+      cursor: pointer;
     }
 
     .controls button {
@@ -118,7 +157,7 @@
     /* 歌詞顯示區（嚴格限制在框內，避免溢出） */
     .lyric-overlay {
       position: relative;
-      min-height: 300px;
+      min-height: 1000px;
       padding: 20px 24px;
       border-radius: 10px;
       background: #0b0d12;
@@ -160,7 +199,7 @@
       word-break: break-word;
     }
 
-    /* 分區錯落歌詞區塊（加入最大寬高與安全邊界） */
+    /* 分區錯落歌詞區塊 */
     .lyric-block {
       position: absolute;
       display: flex;
@@ -271,7 +310,7 @@
     </select>
 
     <input id="ytInput" type="text" placeholder="貼上 YouTube 網址或影片 ID（例如 https://youtu.be/...）">
-    <button id="loadYtBtn">載入影片</button>
+    <button id="loadYtBtn" type="button">載入影片</button>
 
     <label style="font-size: 14px;">
       選取 .lrc：
@@ -283,15 +322,32 @@
       <input id="offsetInput" type="number" value="0" step="100">
     </label>
 
-    <button id="toggleHudBtn" class="secondary">純字幕檢視 (H)</button>
+    <button id="toggleHudBtn" type="button" class="secondary">純字幕檢視 (H)</button>
 
     <div id="timerBar" style="display: none; width: 100%; gap: 8px; align-items: center;">
-      <button id="timerToggleBtn">開始 / 暫停計時</button>
-      <button id="timerResetBtn" class="secondary">歸零</button>
+      <button id="timerToggleBtn" type="button">開始 / 暫停計時</button>
+      <button id="timerResetBtn" type="button" class="secondary">歸零</button>
       <span id="timerText" style="font-size: 13px; color: #cbd5e1;">00:00.0</span>
     </div>
 
-    <div id="statusText" class="status">尚未載入 LRC 歌詞檔；請先輸入 YouTube 連結並選取本機 .lrc 檔。</div>
+    <div class="paste-box">
+      <textarea id="pasteLrcInput" placeholder="在這裡貼上複製來的時間軸歌詞（支援時間戳記與歌詞分行、多餘空白與尾端製作/網站資訊自動清理）..."></textarea>
+      <div class="paste-actions">
+        <button id="cleanAndApplyBtn" type="button">整理並套用</button>
+        <button id="downloadCleanedBtn" type="button" class="secondary">下載整理後的 .lrc</button>
+        <button id="clearPasteBtn" type="button" class="secondary">清空貼上區</button>
+        <label class="checkbox-label">
+          <input id="collapseSpacesCheck" type="checkbox" checked>
+          移除歌詞內多餘空白（避免單字框出現空格）
+        </label>
+        <label class="checkbox-label">
+          <input id="stripTailCheck" type="checkbox" checked>
+          自動移除尾端製作/網站/網址資訊
+        </label>
+      </div>
+    </div>
+
+    <div id="statusText" class="status">尚未載入 LRC 歌詞檔；可選取本機 .lrc 或直接在下方貼上複製內容並按「整理並套用」。</div>
   </div>
 
   <div class="stage">
@@ -329,8 +385,10 @@
     const placeholderHint = document.getElementById("placeholderHint");
     const lyricOverlay = document.getElementById("lyricOverlay");
     const offsetInput = document.getElementById("offsetInput");
+    const pasteLrcInput = document.getElementById("pasteLrcInput");
+    const collapseSpacesCheck = document.getElementById("collapseSpacesCheck");
+    const stripTailCheck = document.getElementById("stripTailCheck");
 
-    // 調整為較安全的邊界位置，避免貼邊或超出容器
     const layoutPresets = [
       { top: "10%", left: "6%", dir: "vertical", baseSize: 46, stepMs: 160 },
       { top: "10%", right: "6%", dir: "vertical", baseSize: 46, stepMs: 160 },
@@ -338,7 +396,6 @@
       { bottom: "12%", left: "6%", dir: "horizontal", baseSize: 38, stepMs: 130 }
     ];
 
-    // 根據字數與排列方向動態計算字體大小，防止直排過長或橫排爆框
     function calcFittedFontSize(text, preset) {
       const len = [...text].length;
       const overlayW = lyricOverlay.clientWidth || 900;
@@ -346,7 +403,6 @@
       let size = preset.baseSize;
 
       if (preset.dir === "vertical") {
-        // 預留上下邊界與每個字約 1.25 倍高度，字數多時自動縮小
         const maxUsableH = overlayH * 0.72;
         if (len > 0) {
           const fitByHeight = Math.floor(maxUsableH / (len * 1.22));
@@ -354,7 +410,6 @@
         }
         size = Math.max(20, Math.min(size, 52));
       } else {
-        // 橫排依容器寬度與字數限制大小
         const maxUsableW = overlayW * 0.82;
         if (len > 0) {
           const fitByWidth = Math.floor(maxUsableW / (len * 1.15));
@@ -409,6 +464,58 @@
         }
       } catch (_) { }
       return null;
+    }
+
+    // 自動整理複製來的 LRC 文字
+    function normalizePastedLrc(rawText) {
+      const lines = rawText.split(/\r?\n/);
+      const timeTagRegex = /\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/g;
+      const onlyTimeRegex = /^(\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\])+$/;
+      const result = [];
+
+      for (let i = 0; i < lines.length; i++) {
+        const trimmed = lines[i].trim();
+        if (!trimmed) continue;
+
+        // 情況 1：這一行只有時間戳記，尋找下一行有文字且非純時間戳記的行合併
+        if (onlyTimeRegex.test(trimmed)) {
+          let j = i + 1;
+          while (j < lines.length) {
+            const candidate = lines[j].trim();
+            if (!candidate) {
+              j++;
+              continue;
+            }
+            if (onlyTimeRegex.test(candidate)) {
+              // 若遇到下一個時間戳記仍沒有對應歌詞，放棄前一個空時間戳記並從 j 繼續
+              i = j - 1;
+              candidateLyric = null;
+              break;
+            }
+            const cleanedLyric = candidate.replace(timeTagRegex, "").replace(/\s+/g, "").trim();
+            if (cleanedLyric) {
+              result.push(`${trimmed} ${cleanedLyric}`);
+            }
+            i = j;
+            break;
+          }
+          continue;
+        }
+
+        // 情況 2：同一行已包含時間戳記與歌詞
+        const tags = trimmed.match(timeTagRegex);
+        if (tags && tags.length > 0) {
+          const lyricPart = trimmed.replace(timeTagRegex, "").replace(/\s+/g, "").trim();
+          if (lyricPart) {
+            result.push(`${tags.join("")} ${lyricPart}`);
+          }
+          continue;
+        }
+
+        // 情況 3：完全沒有時間戳記的行直接去除
+      }
+
+      return result.join("\n");
     }
 
     modeSelect.addEventListener("change", () => {
@@ -488,9 +595,45 @@
       const reader = new FileReader();
       reader.onload = (ev) => {
         rawLrcText = String(ev.target?.result || "");
+        pasteLrcInput.value = rawLrcText;
         rebuildLyrics();
       };
       reader.readAsText(file, "UTF-8");
+    });
+
+    document.getElementById("cleanAndApplyBtn").addEventListener("click", () => {
+      const raw = pasteLrcInput.value;
+      if (!raw.trim()) {
+        statusEl.textContent = "請先在貼上區貼入歌詞內容。";
+        return;
+      }
+      const cleanedText = normalizePastedLrc(raw, {
+        collapseSpaces: collapseSpacesCheck.checked,
+        stripTail: stripTailCheck.checked
+      });
+      pasteLrcInput.value = cleanedText;
+      rawLrcText = cleanedText;
+      rebuildLyrics();
+      statusEl.textContent = `已自動整理並套用 ${lyrics.length} 行歌詞。`;
+    });
+
+    document.getElementById("downloadCleanedBtn").addEventListener("click", () => {
+      const textToSave = (pasteLrcInput.value || rawLrcText || "").trim();
+      if (!textToSave) {
+        statusEl.textContent = "目前沒有可下載的歌詞內容。";
+        return;
+      }
+      const blob = new Blob([textToSave + "\n"], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "lyrics.lrc";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("clearPasteBtn").addEventListener("click", () => {
+      pasteLrcInput.value = "";
     });
 
     offsetInput.addEventListener("change", rebuildLyrics);
