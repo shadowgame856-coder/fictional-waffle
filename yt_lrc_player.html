@@ -336,14 +336,6 @@
         <button id="cleanAndApplyBtn" type="button">整理並套用</button>
         <button id="downloadCleanedBtn" type="button" class="secondary">下載整理後的 .lrc</button>
         <button id="clearPasteBtn" type="button" class="secondary">清空貼上區</button>
-        <label class="checkbox-label">
-          <input id="collapseSpacesCheck" type="checkbox" checked>
-          移除歌詞內多餘空白（避免單字框出現空格）
-        </label>
-        <label class="checkbox-label">
-          <input id="stripTailCheck" type="checkbox" checked>
-          自動移除尾端製作/網站/網址資訊
-        </label>
       </div>
     </div>
 
@@ -386,8 +378,6 @@
     const lyricOverlay = document.getElementById("lyricOverlay");
     const offsetInput = document.getElementById("offsetInput");
     const pasteLrcInput = document.getElementById("pasteLrcInput");
-    const collapseSpacesCheck = document.getElementById("collapseSpacesCheck");
-    const stripTailCheck = document.getElementById("stripTailCheck");
 
     const layoutPresets = [
       { top: "10%", left: "6%", dir: "vertical", baseSize: 46, stepMs: 160 },
@@ -607,10 +597,7 @@
         statusEl.textContent = "請先在貼上區貼入歌詞內容。";
         return;
       }
-      const cleanedText = normalizePastedLrc(raw, {
-        collapseSpaces: collapseSpacesCheck.checked,
-        stripTail: stripTailCheck.checked
-      });
+      const cleanedText = normalizePastedLrc(raw);
       pasteLrcInput.value = cleanedText;
       rawLrcText = cleanedText;
       rebuildLyrics();
