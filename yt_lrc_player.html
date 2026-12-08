@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <title>YouTube + 本機 LRC 同步歌詞（特效版）</title>
+  <title>YouTube + 本機 LRC 同步歌詞（焦點框特效版）</title>
   <style>
     * {
       box-sizing: border-box;
@@ -33,6 +33,7 @@
       background: transparent;
     }
 
+    /* 控制面板  */
     .controls {
       max-width: 960px;
       margin: 16px auto;
@@ -114,10 +115,10 @@
       height: 100%;
     }
 
-    /* 歌詞顯示區 */
+    /* 歌詞顯示區（嚴格限制在框內，避免溢出） */
     .lyric-overlay {
       position: relative;
-      min-height: 280px;
+      min-height: 300px;
       padding: 20px 24px;
       border-radius: 10px;
       background: #0b0d12;
@@ -128,7 +129,7 @@
     .placeholder-hint {
       position: relative;
       z-index: 5;
-      min-height: 240px;
+      min-height: 260px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -143,26 +144,32 @@
     }
 
     .current-line-fallback {
-      font-size: 32px;
+      font-size: clamp(22px, 3vw, 32px);
       font-weight: 800;
       letter-spacing: 0.05em;
       color: #ffffff;
       text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+      max-width: 90%;
+      word-break: break-word;
     }
 
     .next-line {
-      font-size: 17px;
+      font-size: clamp(14px, 1.6vw, 17px);
       color: #9ca3af;
+      max-width: 90%;
+      word-break: break-word;
     }
 
-    /* 分區錯落歌詞區塊 */
+    /* 分區錯落歌詞區塊（加入最大寬高與安全邊界） */
     .lyric-block {
       position: absolute;
       display: flex;
       gap: 6px;
+      max-width: 84%;
+      max-height: 82%;
       pointer-events: none;
       opacity: 0;
-      transition: opacity 0.3s ease;
+      transition: opacity 0.25s ease;
       z-index: 10;
     }
 
@@ -173,6 +180,7 @@
 
     .lyric-block.horizontal {
       flex-direction: row;
+      flex-wrap: wrap;
       align-items: center;
     }
 
@@ -185,21 +193,22 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      padding: 5px 8px;
+      padding: 4px 7px;
       opacity: 0;
-      transform: translateY(10px) scale(0.92);
+      transform: translateY(8px) scale(0.94);
+      flex-shrink: 0;
     }
 
     .char-cell.show {
-      animation: charPop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+      animation: charPop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
     }
 
     .char-text {
       position: relative;
       z-index: 2;
-      font-size: var(--size, 52px);
+      font-size: var(--size, 44px);
       font-weight: 900;
-      line-height: 1.15;
+      line-height: 1.1;
       color: #ffffff;
       text-shadow:
         0 3px 12px rgba(0, 0, 0, 0.92),
@@ -215,17 +224,17 @@
         inset 0 0 8px rgba(255, 255, 255, 0.25);
       z-index: 1;
       opacity: 0;
-      transform: scale(1.2);
+      transform: scale(1.15);
     }
 
     .char-cell.show .focus-box {
-      animation: boxSnap 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      animation: boxSnap 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
 
     @keyframes charPop {
       0% {
         opacity: 0;
-        transform: translateY(10px) scale(0.9);
+        transform: translateY(8px) scale(0.92);
       }
 
       100% {
@@ -237,7 +246,7 @@
     @keyframes boxSnap {
       0% {
         opacity: 0.95;
-        transform: scale(1.22);
+        transform: scale(1.18);
       }
 
       45% {
@@ -247,7 +256,7 @@
 
       100% {
         opacity: 0;
-        transform: scale(1.04);
+        transform: scale(1.03);
       }
     }
   </style>
@@ -307,7 +316,6 @@
     let lastActiveIdx = -2;
     let charTimers = [];
 
-    // 計時器備援狀態
     let timerRunning = false;
     let elapsedMs = 0;
     let lastPerf = performance.now();
@@ -322,15 +330,42 @@
     const lyricOverlay = document.getElementById("lyricOverlay");
     const offsetInput = document.getElementById("offsetInput");
 
-    // 分區錯落位置预设（避開畫面中央）
+    // 調整為較安全的邊界位置，避免貼邊或超出容器
     const layoutPresets = [
-      { top: "14%", left: "8%", dir: "vertical", size: 54, stepMs: 170 },
-      { top: "20%", right: "8%", dir: "vertical", size: 54, stepMs: 170 },
-      { top: "18%", left: "6%", dir: "horizontal", size: 46, stepMs: 140 },
-      { bottom: "16%", right: "8%", dir: "horizontal", size: 42, stepMs: 140 }
+      { top: "10%", left: "6%", dir: "vertical", baseSize: 46, stepMs: 160 },
+      { top: "10%", right: "6%", dir: "vertical", baseSize: 46, stepMs: 160 },
+      { top: "14%", left: "6%", dir: "horizontal", baseSize: 40, stepMs: 130 },
+      { bottom: "12%", left: "6%", dir: "horizontal", baseSize: 38, stepMs: 130 }
     ];
 
-    // 載入 YouTube IFrame API
+    // 根據字數與排列方向動態計算字體大小，防止直排過長或橫排爆框
+    function calcFittedFontSize(text, preset) {
+      const len = [...text].length;
+      const overlayW = lyricOverlay.clientWidth || 900;
+      const overlayH = lyricOverlay.clientHeight || 300;
+      let size = preset.baseSize;
+
+      if (preset.dir === "vertical") {
+        // 預留上下邊界與每個字約 1.25 倍高度，字數多時自動縮小
+        const maxUsableH = overlayH * 0.72;
+        if (len > 0) {
+          const fitByHeight = Math.floor(maxUsableH / (len * 1.22));
+          size = Math.min(size, fitByHeight);
+        }
+        size = Math.max(20, Math.min(size, 52));
+      } else {
+        // 橫排依容器寬度與字數限制大小
+        const maxUsableW = overlayW * 0.82;
+        if (len > 0) {
+          const fitByWidth = Math.floor(maxUsableW / (len * 1.15));
+          size = Math.min(size, fitByWidth);
+        }
+        size = Math.max(22, Math.min(size, 48));
+      }
+
+      return size;
+    }
+
     const tag = document.createElement("script");
     tag.src = "https://www.youtube.com/iframe_api";
     document.body.appendChild(tag);
@@ -471,6 +506,8 @@
       placeholderHint.classList.add("hidden");
 
       const preset = layoutPresets[lineIdx % layoutPresets.length];
+      const fittedSize = calcFittedFontSize(lineText, preset);
+
       const block = document.createElement("div");
       block.className = `lyric-block ${preset.dir} active`;
 
@@ -483,7 +520,7 @@
       chars.forEach((ch, idx) => {
         const cell = document.createElement("div");
         cell.className = "char-cell";
-        cell.style.setProperty("--size", `${preset.size}px`);
+        cell.style.setProperty("--size", `${fittedSize}px`);
 
         const box = document.createElement("span");
         box.className = "focus-box";
@@ -514,7 +551,6 @@
       if (e.key.toLowerCase() === "h") toggleHud();
     });
 
-    // 定時比對播放時間與歌詞
     setInterval(() => {
       const nowPerf = performance.now();
       let currentMs = null;
